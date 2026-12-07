@@ -1,0 +1,25 @@
+{
+  "name": "gadget-hub",
+  "version": "1.0.0",
+  "main": "server.js",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
+  "description": "Gadget Hub e-commerce web application",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Daniellekrizel-Veloso/Gadget-hub.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Daniellekrizel-Veloso/Gadget-hub/issues"
+  },
+  "homepage": "https://github.com/Daniellekrizel-Veloso/Gadget-hub#readme"
+}
