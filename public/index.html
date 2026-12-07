@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gadget Hub | Tech & Electronics Store</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="navbar">
+    <div class="logo">Gadget<span>Hub</span></div>
+    <nav>
+      <button class="filter-btn active" data-category="All">All</button>
+      <button class="filter-btn" data-category="Audio">Audio</button>
+      <button class="filter-btn" data-category="Wearables">Wearables</button>
+      <button class="filter-btn" data-category="Accessories">Accessories</button>
+      <button class="filter-btn" data-category="Power">Power</button>
+    </nav>
+    <button id="cart-btn" class="cart-btn">Cart (<span id="cart-count">0</span>)</button>
+  </header>
+
+  <section class="hero">
+    <h1>Upgrade Your Everyday Tech</h1>
+    <p>Discover reliable gadgets, audio gear, and smart accessories at student-friendly prices.</p>
+  </section>
+
+  <main class="container">
+    <div id="product-grid" class="product-grid"></div>
+  </main>
+
+  <div id="cart-modal" class="modal hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>Your Shopping Cart</h2>
+        <button id="close-cart" class="close-btn">&times;</button>
+      </div>
+      <div id="cart-items" class="cart-items"></div>
+      <div class="modal-footer">
+        <p class="total">Total: ₱<span id="cart-total">0</span></p>
+        <button id="checkout-btn" class="checkout-btn">Checkout</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
