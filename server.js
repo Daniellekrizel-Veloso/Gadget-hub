@@ -1,16 +1,241 @@
-const express = require('express');
-const path = require('path');
-const app = express();
-const PORT = process.env.PORT || 3000;
-app.use(express.static(path.join(__dirname, 'public')));
-app.use(express.json());
-const products = [
-  { id: 1, name: 'Wireless Bluetooth Speaker', price: 1499, category: 'Audio', image: 'https://unsplash.com' },
-  { id: 2, name: 'Noise Cancelling Headphones', price: 3299, category: 'Audio', image: 'https://unsplash.com' },
-  { id: 3, name: 'Smart Fitness Watch', price: 2499, category: 'Wearables', image: 'https://unsplash.com' },
-  { id: 4, name: 'Mechanical Gaming Keyboard', price: 2899, category: 'Accessories', image: 'https://unsplash.com' },
-  { id: 5, name: 'Ergonomic Wireless Mouse', price: 999, category: 'Accessories', image: 'https://unsplash.com' },
-  { id: 6, name: 'Portable Power Bank 20000mAh', price: 1299, category: 'Power', image: 'https://unsplash.com' }
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+
+const PORT = Number(process.env.PORT) || 4173;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const COBOL_PROGRAM = path.join(__dirname, 'backend', 'shop');
+const COBOL_FIX = 'Run: cobc -x -free -o backend/shop backend/shop.cbl';
+const contentTypes = {
+  '.css': 'text/css; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+const startingProducts = [
+  { id: 'wireless-earbuds', name: 'Wireless earbuds', priceCents: 8900, stock: 15, image: 'images/Wireless-earbuds.jpg' },
+  { id: 'smartwatch', name: 'Smartwatch', priceCents: 24900, stock: 8, image: 'images/Smartwatch.jpg' },
+  { id: 'power-bank', name: 'Power Bank', priceCents: 3500, stock: 20, image: 'images/Power-Bank.jpg' },
+  { id: 'bluetooth-speaker', name: 'Bluetooth speaker', priceCents: 5900, stock: 12, image: 'images/Bluetooth-speaker.jpg' },
 ];
-app.get('/api/products', (req, res) => res.json(products));
-app.listen(PORT, () => console.log('Gadget Hub server running on http://localhost:' + PORT));
+
+let products = startingProducts.map(function (product) { return Object.assign({}, product); });
+let checkoutQueue = Promise.resolve();
+
+function sendJson(response, status, body) {
+  response.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  response.end(JSON.stringify(body));
+}
+
+function runCobol(args, input) {
+  return new Promise(function (resolve, reject) {
+    const child = spawn(COBOL_PROGRAM, args || [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', function (chunk) { stdout += chunk; });
+    child.stderr.on('data', function (chunk) { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', function (code) {
+      if (code === 0) {
+        resolve(stdout.trim());
+        return;
+      }
+      reject(new Error(stderr.trim() || 'COBOL process exited with code ' + code + '.'));
+    });
+    child.stdin.end(input || '');
+  });
+}
+
+async function readJson(request) {
+  let body = '';
+  for await (const chunk of request) {
+    body += chunk;
+    if (body.length > 16384) {
+      throw Object.assign(new Error('Request body is too large.'), { status: 413 });
+    }
+  }
+  try {
+    return JSON.parse(body);
+  } catch (error) {
+    throw Object.assign(new Error('Request body must be valid JSON.'), { status: 400 });
+  }
+}
+
+function checkout(body) {
+  const operation = checkoutQueue.then(function () { return performCheckout(body); });
+  checkoutQueue = operation.catch(function () {});
+  return operation;
+}
+
+function resetInventory() {
+  const operation = checkoutQueue.then(function () {
+    products = startingProducts.map(function (product) { return Object.assign({}, product); });
+    return products;
+  });
+  checkoutQueue = operation.catch(function () {});
+  return operation;
+}
+
+async function performCheckout(body) {
+  if (!body || !Array.isArray(body.items)) {
+    return { status: 400, body: { error: 'Send an items array to place an order.' } };
+  }
+
+  const quantities = new Map();
+  for (const item of body.items) {
+    if (!item || typeof item.id !== 'string' || !Number.isSafeInteger(item.quantity)) {
+      return { status: 400, body: { error: 'Each item needs a product id and an integer quantity.' } };
+    }
+    if (!products.some(function (product) { return product.id === item.id; })) {
+      return { status: 400, body: { error: 'Unknown product: ' + item.id + '.' } };
+    }
+    if (quantities.has(item.id)) {
+      return { status: 400, body: { error: 'Each product may appear only once in an order.' } };
+    }
+    if (Math.abs(item.quantity) > 999999) {
+      return { status: 400, body: { error: 'Quantity exceeds the COBOL order limit of 999999.' } };
+    }
+    quantities.set(item.id, item.quantity);
+  }
+
+  const orderItems = products.map(function (product) {
+    return Object.assign({}, product, { quantity: quantities.get(product.id) || 0 });
+  });
+
+  const input = orderItems.map(function (item) {
+    const sign = item.quantity < 0 ? '-' : '+';
+    return sign
+      + String(Math.abs(item.quantity)).padStart(6, '0')
+      + String(item.priceCents).padStart(8, '0')
+      + String(item.stock).padStart(6, '0');
+  }).join('\n') + '\n';
+
+  let output;
+  try {
+    output = await runCobol([], input);
+  } catch (error) {
+    return {
+      status: 503,
+      body: { error: 'The COBOL checkout program could not run.', detail: error.message, fix: COBOL_FIX },
+    };
+  }
+
+  if (output.startsWith('ERROR|')) {
+    return { status: 409, body: { error: output.slice('ERROR|'.length) } };
+  }
+
+  const result = /^OK\|(\d{6})\|(\d{6})\|(\d{6})\|(\d{6})\|(\d{15})\|(\d{15})\|(\d{15})$/.exec(output);
+  if (!result) {
+    return {
+      status: 502,
+      body: { error: 'COBOL returned an unexpected checkout result.', detail: output, fix: COBOL_FIX },
+    };
+  }
+
+  const newStocks = result.slice(1, 5).map(Number);
+  const totalCents = Number(result[5]);
+  const subtotalCents = Number(result[6]);
+  const discountCents = Number(result[7]);
+  const inconsistent = orderItems.some(function (item, index) {
+    return newStocks[index] !== item.stock - item.quantity;
+  });
+  if (inconsistent) {
+    return { status: 502, body: { error: 'COBOL returned inconsistent stock values.' } };
+  }
+
+  products = products.map(function (product, index) {
+    return Object.assign({}, product, { stock: newStocks[index] });
+  });
+
+  const receiptItems = orderItems
+    .filter(function (item) { return item.quantity > 0; })
+    .map(function (item) {
+      return {
+        id: item.id,
+        name: item.name,
+        quantity: item.quantity,
+        priceCents: item.priceCents,
+        lineTotalCents: item.quantity * item.priceCents,
+      };
+    });
+
+  return {
+    status: 200,
+    body: { items: receiptItems, products: products, totalCents: totalCents, subtotalCents: subtotalCents, discountCents: discountCents },
+  };
+}
+
+async function handleApi(request, response, pathname) {
+  if (request.method === 'GET' && pathname === '/api/status') {
+    try {
+      const output = await runCobol(['--health']);
+      if (output === 'COBOL_READY') {
+        sendJson(response, 200, { api: 'connected', cobolConnected: true });
+        return;
+      }
+      sendJson(response, 503, { api: 'connected', cobolConnected: false, error: 'COBOL health check returned an unexpected response.', fix: COBOL_FIX });
+    } catch (error) {
+      sendJson(response, 503, { api: 'connected', cobolConnected: false, error: 'GnuCOBOL is not connected to the API.', detail: error.message, fix: COBOL_FIX });
+    }
+    return;
+  }
+
+  if (request.method === 'GET' && pathname === '/api/products') {
+    sendJson(response, 200, { products: products });
+    return;
+  }
+
+  if (request.method === 'POST' && pathname === '/api/checkout') {
+    try {
+      const result = await checkout(await readJson(request));
+      sendJson(response, result.status, result.body);
+    } catch (error) {
+      sendJson(response, error.status || 500, { error: error.message });
+    }
+    return;
+  }
+
+  if (request.method === 'POST' && pathname === '/api/reset') {
+    const resetProducts = await resetInventory();
+    sendJson(response, 200, { products: resetProducts });
+    return;
+  }
+
+  sendJson(response, 404, { error: 'API route not found.' });
+}
+
+const server = http.createServer(async function (request, response) {
+  const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+  if (pathname.startsWith('/api/')) {
+    await handleApi(request, response, pathname);
+    return;
+  }
+
+  const requestedPath = pathname === '/' ? '/index.html' : pathname;
+  const filePath = path.resolve(PUBLIC_DIR, '.' + requestedPath);
+  if (!filePath.startsWith(PUBLIC_DIR + path.sep)) {
+    response.writeHead(404);
+    response.end('Not found');
+    return;
+  }
+  fs.readFile(filePath, function (error, contents) {
+    if (error) {
+      response.writeHead(404);
+      response.end('Not found');
+      return;
+    }
+    response.writeHead(200, { 'content-type': contentTypes[path.extname(filePath)] || 'application/octet-stream' });
+    response.end(contents);
+  });
+});
+
+server.listen(PORT, '0.0.0.0', function () {
+  console.log('Gadget Hub listening on http://0.0.0.0:' + PORT);
+});
