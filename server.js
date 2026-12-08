@@ -18,9 +18,9 @@ const contentTypes = {
 };
 
 const startingProducts = [
-  { id: 'wireless-earbuds', name: 'Wireless earbuds', priceCents: 8900, stock: 15, image: 'images/Wireless-earbuds.jpg' },
+  { id: 'wireless-earbuds', name: 'Wireless-earbuds', priceCents: 8900, stock: 15, image: 'images/Wireless-earbuds.jpg' },
   { id: 'smartwatch', name: 'Smartwatch', priceCents: 24900, stock: 8, image: 'images/Smartwatch.jpg' },
-  { id: 'power-bank', name: 'Power Bank', priceCents: 3500, stock: 20, image: 'images/Power-Bank.jpg' },
+  { id: 'power-bank', name: 'Power-Bank', priceCents: 3500, stock: 20, image: 'images/Power-Bank.jpg' },
   { id: 'bluetooth-speaker', name: 'Bluetooth speaker', priceCents: 5900, stock: 12, image: 'images/Bluetooth-speaker.jpg' },
 ];
 
